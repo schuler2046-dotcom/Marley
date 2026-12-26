@@ -29,7 +29,7 @@ const saveSettings = patch => pref.set('settings', { ...settings(), ...patch });
 let tab = 'today', day = null /* null = heute */, range = 7, offset = 0, fixedTime = null, sync = 'local';
 let store = null;
 
-const VERSION = 6;   // zusammen mit der Cache-Version in sw.js hochzählen
+const VERSION = 7;   // zusammen mit der Cache-Version in sw.js hochzählen
 const SYNC = { local: 'nur auf diesem Gerät', connecting: 'verbinde …', ok: 'synchron', pending: 'wird gesendet …', offline: 'offline, wird nachgesendet', error: 'Sync-Fehler' };
 
 // ---------- Eintragen ----------
@@ -50,19 +50,30 @@ function log(type, extra = {}, t = chosenTime()) {
   return ev;
 }
 
-// Pipi und Kacka beim selben Gang: ein Tipp, zwei Einträge mit derselben Zeit.
-function logBoth(t = chosenTime()) {
-  if (lastTap.type === 'both' && Date.now() - lastTap.at < 1500) return;
-  lastTap = { type: 'both', at: Date.now() };
+// Mehrere Einträge mit derselben Zeit aus einem Tipp (Pipi + Kacka, gemischtes Futter).
+function logGroup(kind, parts, label, t = chosenTime(), extraActions = []) {
+  if (lastTap.type === kind && Date.now() - lastTap.at < 1500) return;
+  lastTap = { type: kind, at: Date.now() };
   const by = settings().name || undefined;
-  const ids = ['pee', 'poo'].map(type => { const id = uid(); store.put({ id, type, t, by }); return id; });
+  const ids = parts.map(part => { const id = uid(); store.put({ id, t, by, ...part }); return id; });
   offset = 0; fixedTime = null;
   navigator.vibrate?.(15);
   const patch = change => ids.forEach(id => store.put({ ...store.get(id), ...change }));
-  toast(`Pipi + Kacka · ${clock(t)}`, [
-    { label: 'War drinnen', run: () => patch({ inside: true }) },
+  toast(`${label} · ${clock(t)}`, [
+    ...extraActions.map(a => ({ label: a.label, run: () => patch(a.change) })),
     { label: 'Rückgängig', run: () => { lastTap.at = 0; patch({ del: true }); } }
   ]);
+}
+
+const logBoth = () => logGroup('both', [{ type: 'pee' }, { type: 'poo' }], 'Pipi + Kacka', chosenTime(), [{ label: 'War drinnen', change: { inside: true } }]);
+
+const mealLabel = items => items.map(i => `${i.g} g ${FOODS.find(f => f.key === i.food)?.[items.length > 1 ? 'short' : 'label'] || 'Futter'}`).join(' + ');
+const logMeal = items => logGroup('food', items.map(i => ({ type: 'food', ...i })), mealLabel(items));
+
+// Die letzte Mahlzeit = alle Futter-Einträge mit derselben Zeit wie der letzte.
+function lastMealItems(events, now) {
+  const last = lastOf(events, 'food', now);
+  return last ? events.filter(e => e.type === 'food' && e.t === last.t).map(e => ({ food: e.food, g: e.g })) : [];
 }
 
 let toastTimer;
@@ -117,7 +128,7 @@ function viewToday(events, now) {
   else if (!st.asleep && pee && now - pee.t > cfg.peeMax * 60000) hint = `Letztes Pipi vor ${dur(now - pee.t)}. Kurz raus?`;
 
   const ago = type => { const e = lastOf(events, type, now); return e ? `vor ${dur(now - e.t)}` : 'noch nie'; };
-  const lastMeal = lastOf(events, 'food', now);
+  const lastMeal = lastMealItems(events, now);
 
   const chips = [0, 5, 10, 15, 30].map(m =>
     `<button class="chip${fixedTime === null && offset === m ? ' on' : ''}" data-act="offset" data-m="${m}">${m ? '−' + m : 'Jetzt'}</button>`).join('');
@@ -157,7 +168,7 @@ function viewToday(events, now) {
     <button data-act="food"><b>🦴</b><span>Futter</span><small>${ago('food')}</small></button>
     <button class="both" data-act="both">💧💩 Pipi + Kacka zusammen</button>
   </div>
-  ${lastMeal ? `<button class="repeat" data-act="repeat">Wie zuletzt: ${esc(title(lastMeal))}</button>` : ''}
+  ${lastMeal.length ? `<button class="repeat" data-act="repeat">Wie zuletzt: ${esc(mealLabel(lastMeal))}</button>` : ''}
 
   <div class="daynav">
     <button data-act="day" data-d="-1" aria-label="Tag zurück">‹</button>
@@ -284,26 +295,38 @@ function timeSheet() {
     <button class="big" data-act="picked">Passt</button><button class="ghost" data-act="close">Abbrechen</button>`);
 }
 
-let food = { key: 'trocken', g: 50 };
+// Ausgewählte Sorten mit Gramm. single = beim Bearbeiten eines Eintrags nur eine Sorte.
+let food = { items: {}, single: false };
 const PRESETS = { trocken: [30, 50, 70, 90], nass: [50, 100, 150, 200], barf: [50, 100, 150, 200], snack: [5, 10, 20, 30] };
 const lastGrams = key => settings().grams[key] || PRESETS[key][1];
+const picked = () => FOODS.filter(f => f.key in food.items);
+const total = () => picked().reduce((a, f) => a + (Number(food.items[f.key]) || 0), 0);
 
 const foodFields = () => `
-  <div class="chips">${FOODS.map(f => `<button class="chip${food.key === f.key ? ' on' : ''}" data-act="kind" data-k="${f.key}">${f.short}</button>`).join('')}</div>
-  <div class="chips">${PRESETS[food.key].map(g => `<button class="chip${food.g === g ? ' on' : ''}" data-act="grams" data-g="${g}">${g} g</button>`).join('')}</div>
-  <div class="stepper"><button data-act="step" data-d="-5">−5</button>
-    <label><input id="grams" type="number" inputmode="numeric" min="1" max="2000" value="${food.g}">g</label>
-    <button data-act="step" data-d="5">+5</button></div>`;
+  ${food.single ? '' : '<p class="note">Mehrere Sorten antippen, wenn gemischt wird.</p>'}
+  <div class="chips">${FOODS.map(f => `<button class="chip${f.key in food.items ? ' on' : ''}" aria-pressed="${f.key in food.items}" data-act="kind" data-k="${f.key}">${f.short}</button>`).join('')}</div>
+  ${picked().map(f => `<div class="foodrow"><b><i class="dot ${f.key}"></i>${f.label}</b>
+    <div class="stepper"><button data-act="step" data-k="${f.key}" data-d="-5">−5</button>
+      <label><input data-food="${f.key}" type="number" inputmode="numeric" min="1" max="2000" value="${food.items[f.key]}">g</label>
+      <button data-act="step" data-k="${f.key}" data-d="5">+5</button></div>
+    <div class="chips">${PRESETS[f.key].map(g => `<button class="chip${food.items[f.key] === g ? ' on' : ''}" data-act="grams" data-k="${f.key}" data-g="${g}">${g} g</button>`).join('')}</div></div>`).join('')}
+  ${picked().length > 1 ? `<p class="total">Zusammen <b id="total">${total()} g</b></p>` : ''}`;
+const redrawFood = () => { $('#foodfields').innerHTML = foodFields(); };
+
+// Vorauswahl wie bei der letzten Mahlzeit: eine gleiche Mischung ist mit "Speichern" fertig.
+function presetFood() {
+  const last = lastMealItems(store.list(), Date.now());
+  food = { single: false, items: Object.fromEntries(last.length ? last.map(i => [i.food, i.g]) : [['trocken', lastGrams('trocken')]]) };
+}
 
 function foodSheet() {
-  food = { key: lastOf(store.list(), 'food', Date.now())?.food || food.key };
-  food.g = lastGrams(food.key);
+  presetFood();
   openSheet(`<h3>Futter</h3><div id="foodfields">${foodFields()}</div>
     <button class="big" data-act="savefood">Speichern</button><button class="ghost" data-act="close">Abbrechen</button>`);
 }
 
 function editSheet(ev) {
-  if (ev.type === 'food') food = { key: ev.food, g: ev.g };
+  if (ev.type === 'food') food = { single: true, items: { [ev.food]: ev.g } };
   openSheet(`<h3>${esc(title(ev))}</h3>
     <label>Zeitpunkt<input id="when" type="datetime-local" value="${localInput(ev.t)}"></label>
     ${ev.type === 'food' ? `<div id="foodfields">${foodFields()}</div>` : ''}
@@ -316,7 +339,6 @@ let addType = 'block';
 function addSheet() {
   const base = day === null ? Date.now() : day + 12 * 3600000;
   const types = [['block', 'Schlaf von–bis'], ['sleep', 'Eingeschlafen'], ['wake', 'Aufgewacht'], ['pee', 'Pipi'], ['poo', 'Kacka'], ['food', 'Futter']];
-  if (addType === 'food') food.g ??= lastGrams(food.key);
   openSheet(`<h3>Nachtragen</h3>
     <div class="chips">${types.map(([k, l]) => `<button class="chip${addType === k ? ' on' : ''}" data-act="addtype" data-k="${k}">${l}</button>`).join('')}</div>
     <label>${addType === 'block' ? 'Von' : 'Zeitpunkt'}<input id="when" type="datetime-local" value="${localInput(addType === 'block' ? base - 3600000 : base)}"></label>
@@ -331,11 +353,12 @@ const readWhen = id => {
   if (t > Date.now() + 60000) return toast('Das liegt in der Zukunft'), null;
   return t;
 };
-const readGrams = () => {
-  const g = Math.round(Number($('#grams').value));
-  if (!(g > 0 && g <= 2000)) return toast('Bitte Gramm zwischen 1 und 2000 angeben'), null;
-  saveSettings({ grams: { ...settings().grams, [food.key]: g } });
-  return g;
+const readFood = () => {
+  const items = picked().map(f => ({ food: f.key, g: Math.round(Number(food.items[f.key])) }));
+  if (!items.length) return toast('Bitte eine Futtersorte wählen'), null;
+  if (items.some(i => !(i.g > 0 && i.g <= 2000))) return toast('Bitte Gramm zwischen 1 und 2000 angeben'), null;
+  saveSettings({ grams: { ...settings().grams, ...Object.fromEntries(items.map(i => [i.food, i.g])) } });
+  return items;
 };
 
 // ---------- Aktionen ----------
@@ -357,15 +380,19 @@ const actions = {
   quick: d => log(d.type),
   both: () => logBoth(),
   food: foodSheet,
-  repeat: () => { const l = lastOf(store.list(), 'food', Date.now()); log('food', { food: l.food, g: l.g }); },
-  kind: d => { food = { key: d.k, g: lastGrams(d.k) }; $('#foodfields').innerHTML = foodFields(); },
-  grams: d => { food.g = Number(d.g); $('#foodfields').innerHTML = foodFields(); },
-  step: d => { food.g = Math.max(5, (Number($('#grams').value) || 0) + Number(d.d)); $('#foodfields').innerHTML = foodFields(); },
-  savefood: () => { const g = readGrams(); if (g) { closeSheet(); log('food', { food: food.key, g }); } },
+  repeat: () => logMeal(lastMealItems(store.list(), Date.now())),
+  kind: d => {
+    if (food.single) food.items = {};
+    if (d.k in food.items) delete food.items[d.k]; else food.items[d.k] = lastGrams(d.k);
+    redrawFood();
+  },
+  grams: d => { food.items[d.k] = Number(d.g); redrawFood(); },
+  step: d => { food.items[d.k] = Math.max(5, (Number(food.items[d.k]) || 0) + Number(d.d)); redrawFood(); },
+  savefood: () => { const items = readFood(); if (items) { closeSheet(); logMeal(items); } },
   day: d => { const t = dayStart(Date.now()); const n = addDays(day ?? t, Number(d.d)); day = n >= t ? null : n; },
   range: d => { range = Number(d.n); },
   edit: d => editSheet(store.get(d.id)),
-  add: () => { addType = 'block'; food = { key: 'trocken', g: lastGrams('trocken') }; addSheet(); },
+  add: () => { addType = 'block'; presetFood(); addSheet(); },
   addtype: d => { addType = d.k; addSheet(); },
   saveadd: () => {
     const t = readWhen('#when');
@@ -378,9 +405,9 @@ const actions = {
       store.put({ id: uid(), type: 'sleep', t, ...base });
       store.put({ id: uid(), type: 'wake', t: end, ...base });
     } else if (addType === 'food') {
-      const g = readGrams();
-      if (!g) return;
-      store.put({ id: uid(), type: 'food', t, food: food.key, g, ...base });
+      const items = readFood();
+      if (!items) return;
+      items.forEach(i => store.put({ id: uid(), type: 'food', t, ...i, ...base }));
     } else store.put({ id: uid(), type: addType, t, ...base });
     closeSheet();
     toast('Nachgetragen');
@@ -388,8 +415,9 @@ const actions = {
   update: d => {
     const ev = { ...store.get(d.id) }, t = readWhen('#when');
     if (t === null) return;
-    ev.t = t;
-    if (ev.type === 'food') { const g = readGrams(); if (!g) return; ev.g = g; ev.food = food.key; }
+    // Unveränderte Zeit behalten (das Feld kennt keine Sekunden), sonst zerfällt eine gemischte Mahlzeit.
+    if ($('#when').value !== localInput(ev.t)) ev.t = t;
+    if (ev.type === 'food') { const items = readFood(); if (!items) return; Object.assign(ev, items[0]); }
     if ($('#inside')) ev.inside = $('#inside').checked || undefined;
     store.put(ev);
     closeSheet();
@@ -453,6 +481,12 @@ document.addEventListener('click', e => {
   if (!el || el.disabled) return;
   actions[el.dataset.act](el.dataset);
   render();
+});
+document.addEventListener('input', e => {
+  const key = e.target.dataset.food;
+  if (!key) return;
+  food.items[key] = Number(e.target.value);
+  if ($('#total')) $('#total').textContent = `${total()} g`;
 });
 document.addEventListener('change', e => {
   const el = e.target;
