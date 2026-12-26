@@ -29,7 +29,7 @@ const saveSettings = patch => pref.set('settings', { ...settings(), ...patch });
 let tab = 'today', day = null /* null = heute */, range = 7, offset = 0, fixedTime = null, sync = 'local';
 let store = null;
 
-const VERSION = 3;   // zusammen mit der Cache-Version in sw.js hochzählen
+const VERSION = 4;   // zusammen mit der Cache-Version in sw.js hochzählen
 const SYNC = { local: 'nur auf diesem Gerät', connecting: 'verbinde …', ok: 'synchron', pending: 'wird gesendet …', offline: 'offline, wird nachgesendet', error: 'Sync-Fehler' };
 
 // ---------- Eintragen ----------
@@ -48,6 +48,21 @@ function log(type, extra = {}, t = chosenTime()) {
   if (type === 'pee' || type === 'poo') actions.unshift({ label: 'War drinnen', run: () => store.put({ ...store.get(ev.id), inside: true }) });
   toast(`${title(ev)} · ${clock(ev.t)}`, actions);
   return ev;
+}
+
+// Pipi und Kacka beim selben Gang: ein Tipp, zwei Einträge mit derselben Zeit.
+function logBoth(t = chosenTime()) {
+  if (lastTap.type === 'both' && Date.now() - lastTap.at < 1500) return;
+  lastTap = { type: 'both', at: Date.now() };
+  const by = settings().name || undefined;
+  const ids = ['pee', 'poo'].map(type => { const id = uid(); store.put({ id, type, t, by }); return id; });
+  offset = 0; fixedTime = null;
+  navigator.vibrate?.(15);
+  const patch = change => ids.forEach(id => store.put({ ...store.get(id), ...change }));
+  toast(`Pipi + Kacka · ${clock(t)}`, [
+    { label: 'War drinnen', run: () => patch({ inside: true }) },
+    { label: 'Rückgängig', run: () => { lastTap.at = 0; patch({ del: true }); } }
+  ]);
 }
 
 let toastTimer;
@@ -140,6 +155,7 @@ function viewToday(events, now) {
     <button data-act="quick" data-type="pee"><b>💧</b><span>Pipi</span><small>${ago('pee')}</small></button>
     <button data-act="quick" data-type="poo"><b>💩</b><span>Kacka</span><small>${ago('poo')}</small></button>
     <button data-act="food"><b>🦴</b><span>Futter</span><small>${ago('food')}</small></button>
+    <button class="both" data-act="both">💧💩 Pipi + Kacka zusammen</button>
   </div>
   ${lastMeal ? `<button class="repeat" data-act="repeat">Wie zuletzt: ${esc(title(lastMeal))}</button>` : ''}
 
@@ -339,6 +355,7 @@ const actions = {
   },
   toggle: d => log(d.type),
   quick: d => log(d.type),
+  both: () => logBoth(),
   food: foodSheet,
   repeat: () => { const l = lastOf(store.list(), 'food', Date.now()); log('food', { food: l.food, g: l.g }); },
   kind: d => { food = { key: d.k, g: lastGrams(d.k) }; $('#foodfields').innerHTML = foodFields(); },

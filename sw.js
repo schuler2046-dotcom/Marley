@@ -1,5 +1,5 @@
 // Cached nur die App selbst, nie die Daten. Bei Änderungen die Version hochzählen.
-const CACHE = 'marley-v3';
+const CACHE = 'marley-v4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'store.js', 'firebase-config.js', 'manifest.json', 'icons/icon-180.png', 'icons/icon-192.png'];
 const SDK = ['app', 'firestore', 'auth'].map(n => `https://www.gstatic.com/firebasejs/10.12.2/firebase-${n}.js`);
 
