@@ -29,6 +29,7 @@ const saveSettings = patch => pref.set('settings', { ...settings(), ...patch });
 let tab = 'today', day = null /* null = heute */, range = 7, offset = 0, fixedTime = null, sync = 'local';
 let store = null;
 
+const VERSION = 3;   // zusammen mit der Cache-Version in sw.js hochzählen
 const SYNC = { local: 'nur auf diesem Gerät', connecting: 'verbinde …', ok: 'synchron', pending: 'wird gesendet …', offline: 'offline, wird nachgesendet', error: 'Sync-Fehler' };
 
 // ---------- Eintragen ----------
@@ -248,7 +249,8 @@ function viewMore() {
   <div class="card"><h3>Daten sichern</h3>
     <p>Alle Einträge als Tabelle, zum Beispiel für den Tierarzt.</p>
     <button class="ghost" data-act="export">CSV exportieren</button>
-  </div>`;
+  </div>
+  <p class="note">Version ${VERSION}</p>`;
 }
 
 // ---------- Eingabeblätter ----------
@@ -451,4 +453,12 @@ if (code || isLocalTest) {
 render();
 setInterval(render, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { offset = 0; fixedTime = null; day = null; render(); } });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// Neue Version sofort anwenden: beim Zurückholen der App nachsehen und danach neu laden.
+if ('serviceWorker' in navigator) {
+  const hadWorker = !!navigator.serviceWorker.controller;
+  let reload = false;
+  const apply = () => { if (reload && sheet().hidden) location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { reload = hadWorker; apply(); });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg =>
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { apply(); reg.update().catch(() => {}); } }));
+}
