@@ -129,7 +129,7 @@ function viewToday(events, now) {
 
   <div class="when" role="group" aria-label="Zeitpunkt des Eintrags">
     ${chips}
-    <label class="chip${fixedTime !== null ? ' on' : ''}">${fixedTime !== null ? clock(fixedTime) : 'Uhr…'}<input type="time" data-act="time"></label>
+    <button class="chip${fixedTime !== null ? ' on' : ''}" data-act="pick">${fixedTime !== null ? clock(fixedTime) : 'Uhr…'}</button>
   </div>
 
   <button class="big" data-act="toggle" data-type="${st.asleep ? 'wake' : 'sleep'}">
@@ -258,6 +258,14 @@ function closeSheet() { sheet().hidden = true; sheet().innerHTML = ''; }
 
 const localInput = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
+// Eigenes Fenster: iOS meldet schon beim Drehen am Rädchen eine Änderung,
+// deshalb wird die Uhrzeit erst mit "Passt" übernommen.
+function timeSheet() {
+  openSheet(`<h3>Uhrzeit wählen</h3>
+    <label>Gilt für den nächsten Eintrag<input id="picktime" type="time" value="${clock(fixedTime ?? Date.now())}"></label>
+    <button class="big" data-act="picked">Passt</button><button class="ghost" data-act="close">Abbrechen</button>`);
+}
+
 let food = { key: 'trocken', g: 50 };
 const PRESETS = { trocken: [30, 50, 70, 90], nass: [50, 100, 150, 200], barf: [50, 100, 150, 200], snack: [5, 10, 20, 30] };
 const lastGrams = key => settings().grams[key] || PRESETS[key][1];
@@ -316,6 +324,17 @@ const readGrams = () => {
 const actions = {
   tab: d => { tab = d.tab; day = null; scrollTo(0, 0); },
   offset: d => { offset = Number(d.m); fixedTime = null; },
+  pick: timeSheet,
+  picked: () => {
+    const value = $('#picktime').value;
+    if (!value) return toast('Bitte eine Uhrzeit angeben');
+    const [h, m] = value.split(':').map(Number), d = new Date();
+    d.setHours(h, m, 0, 0);
+    // Eine Uhrzeit "in der Zukunft" meint gestern (z. B. 23:50 nach Mitternacht).
+    if (d.getTime() > Date.now() + 60000) d.setDate(d.getDate() - 1);
+    fixedTime = d.getTime(); offset = 0;
+    closeSheet();
+  },
   toggle: d => log(d.type),
   quick: d => log(d.type),
   food: foodSheet,
@@ -418,14 +437,6 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   const el = e.target;
-  if (el.dataset.act === 'time' && el.value) {
-    const [h, m] = el.value.split(':').map(Number), d = new Date();
-    d.setHours(h, m, 0, 0);
-    // Eine Uhrzeit "in der Zukunft" meint gestern (z. B. 23:50 nach Mitternacht).
-    if (d.getTime() > Date.now() + 60000) d.setDate(d.getDate() - 1);
-    fixedTime = d.getTime(); offset = 0;
-    el.blur(); render();
-  }
   if (el.dataset.set) {
     const num = el.type === 'number';
     saveSettings({ [el.dataset.set]: num ? Math.max(15, Number(el.value) || 15) : el.value.trim() });

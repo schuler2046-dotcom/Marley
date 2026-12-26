@@ -44,9 +44,8 @@ button:disabled{opacity:.3}
 .hint{margin:8px 0 0;padding:8px 14px;border-radius:12px;border:1px dashed var(--accent);font-size:14px}
 
 .when{display:flex;gap:6px;margin:12px 0 8px}
-.chip{flex:1;text-align:center;padding:8px 2px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-size:14px;position:relative;white-space:nowrap}
+.chip{flex:1;text-align:center;padding:8px 2px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-size:14px;white-space:nowrap}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.chip input{position:absolute;inset:0;opacity:0;width:100%}
 .big{display:block;width:100%;padding:20px;font-size:21px;font-weight:700;background:var(--accent);color:var(--on-accent);border:0}
 .big.small{padding:12px;font-size:16px}
 .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
@@ -99,9 +98,6 @@ th:first-child,td:first-child{text-align:left} th{color:var(--dim);font-weight:5
 .card{margin-bottom:10px} .card h3{margin-top:0} .card p{margin:0 0 8px;font-size:14px;color:var(--dim)}
 label{display:block;margin:10px 0;font-size:13px;color:var(--dim)}
 label input:not([type=checkbox]){display:block;width:100%;margin-top:4px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:17px;min-width:0}
-label.chip{margin:0;font-size:14px;color:inherit}
-label.chip input{margin:0;padding:0;height:100%}
-label.chip.on{color:var(--bg)}
 label.check{display:flex;gap:10px;align-items:center;font-size:16px;color:var(--ink)}
 .check input{width:22px;height:22px}
 
