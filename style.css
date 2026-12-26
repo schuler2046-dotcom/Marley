@@ -65,7 +65,7 @@ button:disabled{opacity:.3}
 .dot,.key{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
 .log{list-style:none;margin:10px 0 0;padding:0}
 .log button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 2px}
-.log time{font-weight:600;width:44px} .log .what{flex:1} .log small{display:block;color:var(--dim);font-size:12px}
+.log .ic{min-width:44px;white-space:nowrap} .log time{font-weight:600;width:44px} .log .what{flex:1} .log small{display:block;color:var(--dim);font-size:12px}
 .log .by{color:var(--dim);font-size:12px}
 .empty{color:var(--dim);text-align:center;padding:20px 0}
 .note{font-size:12px;color:var(--dim);margin:6px 2px}

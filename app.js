@@ -29,7 +29,7 @@ const saveSettings = patch => pref.set('settings', { ...settings(), ...patch });
 let tab = 'today', day = null /* null = heute */, range = 7, offset = 0, fixedTime = null, sync = 'local';
 let store = null;
 
-const VERSION = 7;   // zusammen mit der Cache-Version in sw.js hochzählen
+const VERSION = 8;   // zusammen mit der Cache-Version in sw.js hochzählen
 const SYNC = { local: 'nur auf diesem Gerät', connecting: 'verbinde …', ok: 'synchron', pending: 'wird gesendet …', offline: 'offline, wird nachgesendet', error: 'Sync-Fehler' };
 
 // ---------- Eintragen ----------
@@ -98,6 +98,23 @@ function title(e) {
   if (e.type === 'pee') return 'Pipi' + (e.inside ? ' (drinnen)' : '');
   if (e.type === 'poo') return 'Kacka' + (e.inside ? ' (drinnen)' : '');
   return `${e.g} g ${FOODS.find(f => f.key === e.food)?.label || 'Futter'}`;
+}
+// Pipi und Kacka mit derselben Zeit erscheinen in der Liste als eine Zeile.
+function listRows(events) {
+  const rows = [], toilet = new Map();
+  for (const e of events) {
+    if (e.type !== 'pee' && e.type !== 'poo') { rows.push([e]); continue; }
+    const row = toilet.get(e.t);
+    if (row && !row.some(x => x.type === e.type)) row.push(e);
+    else { const fresh = [e]; toilet.set(e.t, fresh); rows.push(fresh); }
+  }
+  rows.forEach(r => r.length > 1 && r.sort((a, b) => (a.type === 'pee' ? -1 : 1)));
+  return rows;
+}
+function rowTitle(row) {
+  if (row.length === 1) return title(row[0]);
+  if (row.every(e => e.inside)) return 'Pipi + Kacka (drinnen)';
+  return row.map(title).join(' + ');
 }
 const ICON = { sleep: '🌙', wake: '☀️', pee: '💧', poo: '💩', food: '🦴' };
 
@@ -183,9 +200,12 @@ function viewToday(events, now) {
   </div>
   ${s.grams ? `<p class="split">${FOODS.filter(f => s.food[f.key]).map(f => `<span><i class="dot ${f.key}"></i>${f.short} ${s.food[f.key]} g</span>`).join('')}</p>` : ''}
   <ul class="log">
-    ${rows.map(e => `<li><button data-act="edit" data-id="${esc(e.id)}">
-      <time>${clock(e.t)}</time><span class="ic">${ICON[e.type]}</span>
-      <span class="what">${esc(title(e))}${blockLen(e)}</span><span class="by">${esc(e.by || '')}</span></button></li>`).join('')
+    ${listRows(rows).map(row => {
+      const e = row[0];
+      return `<li><button data-act="edit" data-id="${esc(row.map(x => x.id).join(','))}">
+      <time>${clock(e.t)}</time><span class="ic">${row.map(x => ICON[x.type]).join('')}</span>
+      <span class="what">${esc(rowTitle(row))}${blockLen(e)}</span><span class="by">${esc(e.by || '')}</span></button></li>`;
+    }).join('')
     || '<li class="empty">Keine Einträge an diesem Tag.</li>'}
   </ul>
   <button class="ghost" data-act="add">+ Nachtragen</button>`;
@@ -325,14 +345,15 @@ function foodSheet() {
     <button class="big" data-act="savefood">Speichern</button><button class="ghost" data-act="close">Abbrechen</button>`);
 }
 
-function editSheet(ev) {
+function editSheet(row) {
+  const ev = row[0], ids = row.map(e => e.id).join(',');
   if (ev.type === 'food') food = { single: true, items: { [ev.food]: ev.g } };
-  openSheet(`<h3>${esc(title(ev))}</h3>
+  openSheet(`<h3>${esc(rowTitle(row))}</h3>
     <label>Zeitpunkt<input id="when" type="datetime-local" value="${localInput(ev.t)}"></label>
     ${ev.type === 'food' ? `<div id="foodfields">${foodFields()}</div>` : ''}
-    ${ev.type === 'pee' || ev.type === 'poo' ? `<label class="check"><input id="inside" type="checkbox" ${ev.inside ? 'checked' : ''}> war drinnen</label>` : ''}
-    <button class="big" data-act="update" data-id="${esc(ev.id)}">Speichern</button>
-    <div class="pair"><button class="ghost danger" data-act="delete" data-id="${esc(ev.id)}">Löschen</button><button class="ghost" data-act="close">Abbrechen</button></div>`);
+    ${ev.type === 'pee' || ev.type === 'poo' ? `<label class="check"><input id="inside" type="checkbox" ${row.every(e => e.inside) ? 'checked' : ''}> war drinnen</label>` : ''}
+    <button class="big" data-act="update" data-id="${esc(ids)}">Speichern</button>
+    <div class="pair"><button class="ghost danger" data-act="delete" data-id="${esc(ids)}">Löschen</button><button class="ghost" data-act="close">Abbrechen</button></div>`);
 }
 
 let addType = 'block';
@@ -391,7 +412,7 @@ const actions = {
   savefood: () => { const items = readFood(); if (items) { closeSheet(); logMeal(items); } },
   day: d => { const t = dayStart(Date.now()); const n = addDays(day ?? t, Number(d.d)); day = n >= t ? null : n; },
   range: d => { range = Number(d.n); },
-  edit: d => editSheet(store.get(d.id)),
+  edit: d => editSheet(d.id.split(',').map(id => store.get(id))),
   add: () => { addType = 'block'; presetFood(); addSheet(); },
   addtype: d => { addType = d.k; addSheet(); },
   saveadd: () => {
@@ -413,20 +434,27 @@ const actions = {
     toast('Nachgetragen');
   },
   update: d => {
-    const ev = { ...store.get(d.id) }, t = readWhen('#when');
+    const row = d.id.split(',').map(id => ({ ...store.get(id) })), t = readWhen('#when');
     if (t === null) return;
     // Unveränderte Zeit behalten (das Feld kennt keine Sekunden), sonst zerfällt eine gemischte Mahlzeit.
-    if ($('#when').value !== localInput(ev.t)) ev.t = t;
-    if (ev.type === 'food') { const items = readFood(); if (!items) return; Object.assign(ev, items[0]); }
-    if ($('#inside')) ev.inside = $('#inside').checked || undefined;
-    store.put(ev);
+    const moved = $('#when').value !== localInput(row[0].t);
+    let meal = null;
+    if (row[0].type === 'food') { const items = readFood(); if (!items) return; meal = items[0]; }
+    // Häkchen nur übernehmen, wenn es geändert wurde (sonst ginge "nur Pipi drinnen" verloren).
+    const box = $('#inside'), insideChanged = box && box.checked !== box.defaultChecked;
+    for (const ev of row) {
+      if (moved) ev.t = t;
+      if (meal) Object.assign(ev, meal);
+      if (insideChanged) ev.inside = box.checked || undefined;
+      store.put(ev);
+    }
     closeSheet();
   },
   delete: d => {
-    const ev = store.get(d.id);
-    store.put({ ...ev, del: true });
+    const row = d.id.split(',').map(id => store.get(id));
+    row.forEach(ev => store.put({ ...ev, del: true }));
     closeSheet();
-    toast('Gelöscht', [{ label: 'Rückgängig', run: () => store.put({ ...ev }) }]);
+    toast('Gelöscht', [{ label: 'Rückgängig', run: () => row.forEach(ev => store.put({ ...ev })) }]);
   },
   close: closeSheet,
   share: async () => {
