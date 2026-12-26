@@ -29,7 +29,7 @@ const saveSettings = patch => pref.set('settings', { ...settings(), ...patch });
 let tab = 'today', day = null /* null = heute */, range = 7, offset = 0, fixedTime = null, sync = 'local';
 let store = null;
 
-const VERSION = 5;   // zusammen mit der Cache-Version in sw.js hochzählen
+const VERSION = 6;   // zusammen mit der Cache-Version in sw.js hochzählen
 const SYNC = { local: 'nur auf diesem Gerät', connecting: 'verbinde …', ok: 'synchron', pending: 'wird gesendet …', offline: 'offline, wird nachgesendet', error: 'Sync-Fehler' };
 
 // ---------- Eintragen ----------

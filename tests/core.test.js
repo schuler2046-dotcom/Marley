@@ -29,7 +29,7 @@ test('laufender Schlaf zählt bis jetzt', () => {
 });
 
 test('Futter je Art, Gelöschtes zählt nicht, Starttag ist unvollständig', () => {
-  const e = sortEvents([ev('food', at(1, 8), { food: 'trocken', g: 50 }), ev('food', at(1, 12), { food: 'barf', g: 100 }),
+  const e = sortEvents([ev('wake', at(1, 7)), ev('food', at(1, 8), { food: 'trocken', g: 50 }), ev('food', at(1, 12), { food: 'barf', g: 100 }),
     ev('food', at(1, 13), { food: 'nass', g: 999, del: true }), ev('pee', at(1, 14), { inside: true })]);
   const s = dayStats(e, at(1, 0), at(2, 9));
   assert.equal(s.grams, 150);
@@ -38,6 +38,12 @@ test('Futter je Art, Gelöschtes zählt nicht, Starttag ist unvollständig', () 
   assert.equal(s.inside, 1);
   assert.equal(s.complete, false);
   assert.equal(dayStats(e, at(2, 0), at(3, 1)).complete, true);
+});
+
+test('Gassi-Einträge vor dem ersten Schlaf zählen nicht als Wachzeit', () => {
+  const e = [ev('pee', at(1, 23)), ev('sleep', at(2, 10))];
+  assert.equal(dayStats(e, at(2, 0), at(2, 12)).awake, 0);
+  assert.equal(dayStats(e, at(2, 0), at(3, 1)).complete, false);
 });
 
 test('Zeitumstellung: Tagesgrenzen folgen dem Kalender', () => {

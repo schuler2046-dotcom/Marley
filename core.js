@@ -56,7 +56,9 @@ export const lastOf = (events, type, now) => {
 
 export function dayStats(events, day, now) {
   const start = dayStart(day), end = addDays(start, 1);
-  const first = events.length ? events[0].t : now;
+  // Schlaf und Wach zählen erst, seit Schlaf mitgeschrieben wird (nicht ab dem ersten Pipi).
+  const firstSleep = events.find(e => e.type === 'sleep' || e.type === 'wake');
+  const first = firstSleep ? firstSleep.t : now;
   const from = Math.max(start, first), to = Math.min(end, now);
   const tracked = Math.max(0, to - from);
   let sleep = 0, longest = 0;
@@ -76,7 +78,7 @@ export function dayStats(events, day, now) {
     if (e.inside) inside++;
   }
   // "Vollständig" = abgeschlossener Tag, an dem von Anfang an mitgeschrieben wurde.
-  const complete = events.length > 0 && first <= start && end <= now;
+  const complete = !!firstSleep && first <= start && end <= now;
   return { day: start, sleep, awake: tracked - sleep, tracked, longest, food, grams, meals, pee, poo, inside, complete };
 }
 
