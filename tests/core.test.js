@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sleepBlocks, sleepState, dayStats, dayStart, addDays, sortEvents, dur, toCsv } from '../core.js';
+
+const at = (d, h, m = 0) => new Date(2027, 0, d, h, m).getTime();
+let n = 0;
+const ev = (type, t, x = {}) => ({ id: 'e' + n++, type, t, ...x });
+const H = 3600000;
+
+test('Schlaf über Mitternacht wird auf beide Tage verteilt', () => {
+  const e = sortEvents([ev('sleep', at(1, 22)), ev('wake', at(2, 6))]);
+  assert.equal(dayStats(e, at(1, 12), at(3, 0)).sleep, 2 * H);
+  const b = dayStats(e, at(2, 12), at(3, 0));
+  assert.equal(b.sleep, 6 * H);
+  assert.equal(b.awake, 18 * H);
+  assert.equal(b.longest, 8 * H);
+});
+
+test('doppeltes "eingeschlafen" und verwaistes "aufgewacht" stören nicht', () => {
+  const e = sortEvents([ev('wake', at(1, 8)), ev('sleep', at(1, 9)), ev('sleep', at(1, 9, 5)), ev('wake', at(1, 10))]);
+  assert.deepEqual(sleepBlocks(e, at(1, 12)), [{ from: at(1, 9), to: at(1, 10) }]);
+  assert.deepEqual(sleepState(e, at(1, 12)), { asleep: false, since: at(1, 10) });
+});
+
+test('laufender Schlaf zählt bis jetzt', () => {
+  const e = [ev('sleep', at(1, 9))];
+  assert.equal(dayStats(e, at(1, 0), at(1, 11)).sleep, 2 * H);
+  assert.equal(sleepState(e, at(1, 11)).asleep, true);
+});
+
+test('Futter je Art, Gelöschtes zählt nicht, Starttag ist unvollständig', () => {
+  const e = sortEvents([ev('food', at(1, 8), { food: 'trocken', g: 50 }), ev('food', at(1, 12), { food: 'barf', g: 100 }),
+    ev('food', at(1, 13), { food: 'nass', g: 999, del: true }), ev('pee', at(1, 14), { inside: true })]);
+  const s = dayStats(e, at(1, 0), at(2, 9));
+  assert.equal(s.grams, 150);
+  assert.equal(s.food.barf, 100);
+  assert.equal(s.pee, 1);
+  assert.equal(s.inside, 1);
+  assert.equal(s.complete, false);
+  assert.equal(dayStats(e, at(2, 0), at(3, 1)).complete, true);
+});
+
+test('Zeitumstellung: Tagesgrenzen folgen dem Kalender', () => {
+  const d = new Date(2027, 2, 28, 12).getTime();
+  assert.equal(addDays(dayStart(d), 1), new Date(2027, 2, 29).getTime());
+});
+
+test('Dauer und CSV', () => {
+  assert.equal(dur(65 * 60000), '1 h 05');
+  assert.equal(dur(5 * 60000), '5 min');
+  assert.match(toCsv([ev('pee', at(1, 8), { by: '=1+1' })]), /"'=1\+1"/);
+});
