@@ -1,5 +1,5 @@
 // Reine Logik (ohne DOM), testbar mit `node --test`.
-// Ereignis: { id, type: 'sleep'|'wake'|'pee'|'poo'|'food', t: ms, food?, g?, inside?, by?, del? }
+// Ereignis: { id, type: 'sleep'|'wake'|'pee'|'poo'|'food'|'weight', t: ms, food?, g?, kg?, inside?, by?, del? }
 
 export const FOODS = [
   { key: 'trocken', label: 'Trockenfutter', short: 'Trocken' },
@@ -82,13 +82,29 @@ export function dayStats(events, day, now) {
   return { day: start, sleep, awake: tracked - sleep, tracked, longest, food, grams, meals, pee, poo, inside, complete };
 }
 
+export const kg = v => v.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+
+// Wiegungen (schon zeitlich sortiert) und was sich daraus ablesen lässt.
+export function weightStats(events, now) {
+  const list = events.filter(e => e.type === 'weight' && e.t <= now);
+  if (!list.length) return null;
+  const first = list[0], last = list[list.length - 1], prev = list[list.length - 2] || null;
+  const weeks = (last.t - first.t) / (7 * 86400000);
+  const round = v => Math.round(v * 100) / 100;
+  return { list, first, last, prev,
+    sincePrev: prev ? round(last.kg - prev.kg) : null,
+    sinceFirst: prev ? round(last.kg - first.kg) : null,
+    // Erst ab einer Woche Abstand sinnvoll, sonst verzerrt die Tagesschwankung.
+    perWeek: weeks >= 1 ? round((last.kg - first.kg) / weeks) : null };
+}
+
 export function toCsv(events) {
-  const names = { sleep: 'eingeschlafen', wake: 'aufgewacht', pee: 'Pipi', poo: 'Kacka', food: 'Futter' };
+  const names = { sleep: 'eingeschlafen', wake: 'aufgewacht', pee: 'Pipi', poo: 'Kacka', food: 'Futter', weight: 'Gewicht' };
   const q = v => `"${String(v ?? '').replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`;
   const rows = events.map(e => {
     const d = new Date(e.t);
     return [`${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`, clock(e.t), names[e.type],
-      FOODS.find(f => f.key === e.food)?.label, e.g, e.inside ? 'ja' : '', e.by].map(q).join(';');
+      FOODS.find(f => f.key === e.food)?.label, e.g, e.inside ? 'ja' : '', e.by, e.kg ? kg(e.kg) : ''].map(q).join(';');
   });
-  return ['Datum;Uhrzeit;Ereignis;Futterart;Gramm;Drinnen;Eingetragen von', ...rows].join('\n');
+  return ['Datum;Uhrzeit;Ereignis;Futterart;Gramm;Drinnen;Eingetragen von;Gewicht (kg)', ...rows].join('\n');
 }

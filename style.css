@@ -55,6 +55,16 @@ button:disabled{opacity:.3}
 .repeat,.ghost{display:block;width:100%;margin-top:8px;padding:11px;background:transparent;font-size:15px}
 .repeat{border-style:dashed;color:var(--dim)}
 .danger{color:#d03b3b}
+.weigh{display:flex;justify-content:space-between;align-items:center;width:100%;margin-top:8px;padding:12px 14px;font-weight:600}
+.weigh small{font-weight:400;color:var(--dim);font-size:13px}
+.weightchart{display:block;width:100%;height:auto;margin-top:10px}
+.weightchart .grid{stroke:var(--line);stroke-width:1}
+.weightchart text{fill:var(--dim);font-size:11px}
+.weightchart .val{fill:var(--ink);font-weight:700;font-size:12px}
+.weightchart polyline{fill:none;stroke:var(--trocken);stroke-width:2;stroke-linejoin:round}
+.weightchart .pt{fill:var(--trocken);stroke:var(--bg);stroke-width:2}
+.weightchart .hit{fill:transparent}
+.weights tr[data-act]{cursor:pointer}
 
 .daynav{display:flex;align-items:center;justify-content:space-between;margin:22px 0 8px}
 .daynav button{width:44px;height:36px;font-size:22px;line-height:1}

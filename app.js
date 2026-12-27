@@ -1,4 +1,4 @@
-import { FOODS, pad, dayStart, addDays, clock, dur, sleepBlocks, sleepState, lastOf, dayStats, toCsv } from './core.js';
+import { FOODS, pad, dayStart, addDays, clock, dur, sleepBlocks, sleepState, lastOf, dayStats, weightStats, kg, toCsv } from './core.js';
 import { createStore } from './store.js';
 
 const $ = s => document.querySelector(s);
@@ -29,7 +29,7 @@ const saveSettings = patch => pref.set('settings', { ...settings(), ...patch });
 let tab = 'today', day = null /* null = heute */, range = 7, offset = 0, fixedTime = null, sync = 'local';
 let store = null;
 
-const VERSION = 8;   // zusammen mit der Cache-Version in sw.js hochzählen
+const VERSION = 9;   // zusammen mit der Cache-Version in sw.js hochzählen
 const SYNC = { local: 'nur auf diesem Gerät', connecting: 'verbinde …', ok: 'synchron', pending: 'wird gesendet …', offline: 'offline, wird nachgesendet', error: 'Sync-Fehler' };
 
 // ---------- Eintragen ----------
@@ -97,6 +97,7 @@ function title(e) {
   if (e.type === 'wake') return 'Aufgewacht';
   if (e.type === 'pee') return 'Pipi' + (e.inside ? ' (drinnen)' : '');
   if (e.type === 'poo') return 'Kacka' + (e.inside ? ' (drinnen)' : '');
+  if (e.type === 'weight') return `Gewicht ${kg(e.kg)} kg`;
   return `${e.g} g ${FOODS.find(f => f.key === e.food)?.label || 'Futter'}`;
 }
 // Pipi und Kacka mit derselben Zeit erscheinen in der Liste als eine Zeile.
@@ -116,7 +117,7 @@ function rowTitle(row) {
   if (row.every(e => e.inside)) return 'Pipi + Kacka (drinnen)';
   return row.map(title).join(' + ');
 }
-const ICON = { sleep: '🌙', wake: '☀️', pee: '💧', poo: '💩', food: '🦴' };
+const ICON = { sleep: '🌙', wake: '☀️', pee: '💧', poo: '💩', food: '🦴', weight: '⚖️' };
 
 // ---------- Marley ----------
 const face = asleep => `<svg class="face" viewBox="0 0 120 110" aria-hidden="true">
@@ -146,6 +147,9 @@ function viewToday(events, now) {
 
   const ago = type => { const e = lastOf(events, type, now); return e ? `vor ${dur(now - e.t)}` : 'noch nie'; };
   const lastMeal = lastMealItems(events, now);
+  const w = weightStats(events, now);
+  const weighed = w && Math.round((today - dayStart(w.last.t)) / 86400000);
+  const weightInfo = w ? `${kg(w.last.kg)} kg · ${weighed === 0 ? 'heute' : weighed === 1 ? 'gestern' : `vor ${weighed} Tagen`}` : 'noch nie gewogen';
 
   const chips = [0, 5, 10, 15, 30].map(m =>
     `<button class="chip${fixedTime === null && offset === m ? ' on' : ''}" data-act="offset" data-m="${m}">${m ? '−' + m : 'Jetzt'}</button>`).join('');
@@ -187,6 +191,8 @@ function viewToday(events, now) {
   </div>
   ${lastMeal.length ? `<button class="repeat" data-act="repeat">Wie zuletzt: ${esc(mealLabel(lastMeal))}</button>` : ''}
 
+  <button class="weigh" data-act="weigh"><span>⚖️ Gewicht eintragen</span><small>${weightInfo}</small></button>
+
   <div class="daynav">
     <button data-act="day" data-d="-1" aria-label="Tag zurück">‹</button>
     <h2>${dayName}</h2>
@@ -211,10 +217,58 @@ function viewToday(events, now) {
   <button class="ghost" data-act="add">+ Nachtragen</button>`;
 }
 
+// ---------- Gewicht ----------
+const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + kg(Math.abs(v));
+const fullDate = t => new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
+
+function weightChart(list) {
+  const W = 340, H = 170, L = 34, R = 12, T = 18, B = 22;
+  const values = list.map(e => e.kg);
+  // Gerundete Grenzen mit etwas Luft, damit die Linie nicht am Rand klebt.
+  const span = Math.max(...values) - Math.min(...values);
+  const step = span > 8 ? 5 : span > 3 ? 2 : span > 1 ? 1 : 0.5;
+  const lo = Math.max(0, Math.floor((Math.min(...values) - step / 2) / step) * step);
+  const hi = Math.ceil((Math.max(...values) + step / 2) / step) * step;
+  const t0 = list[0].t, t1 = list[list.length - 1].t;
+  const x = t => t1 === t0 ? (L + W - R) / 2 : L + (t - t0) / (t1 - t0) * (W - L - R);
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const grid = [];
+  for (let v = lo; v <= hi + 1e-9; v += step) grid.push(`<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${kg(v)}</text>`);
+  const last = list[list.length - 1];
+  return `<svg class="weightchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf in Kilogramm">
+    ${grid.join('')}
+    ${list.length > 1 ? `<polyline points="${list.map(e => `${x(e.t).toFixed(1)},${y(e.kg).toFixed(1)}`).join(' ')}"/>` : ''}
+    ${list.map(e => `<g data-tip="${fullDate(e.t)}: ${kg(e.kg)} kg"><circle class="hit" cx="${x(e.t).toFixed(1)}" cy="${y(e.kg).toFixed(1)}" r="12"/><circle class="pt" cx="${x(e.t).toFixed(1)}" cy="${y(e.kg).toFixed(1)}" r="4.5"/></g>`).join('')}
+    <text class="val" x="${Math.min(x(last.t), W - R)}" y="${y(last.kg) - 10}" text-anchor="${t1 === t0 ? 'middle' : 'end'}">${kg(last.kg)} kg</text>
+    <text x="${t1 === t0 ? x(t0) : L}" y="${H - 6}" text-anchor="${t1 === t0 ? 'middle' : 'start'}">${fullDate(t0)}</text>
+    ${t1 === t0 ? '' : `<text x="${W - R}" y="${H - 6}" text-anchor="end">${fullDate(t1)}</text>`}
+  </svg>`;
+}
+
+function weightSection(events, now) {
+  const w = weightStats(events, now);
+  const button = '<button class="ghost" data-act="weigh">⚖️ Gewicht eintragen</button>';
+  if (!w) return `<h3>Gewicht</h3><p class="note">Noch keine Wiegung. Ab der ersten seht ihr hier die Entwicklung.</p>${button}`;
+  return `<h3>Gewicht (kg)</h3>
+  <div class="tiles">
+    <div><small>Aktuell</small><strong>${kg(w.last.kg)} kg</strong></div>
+    <div><small>Seit letzter Wiegung</small><strong>${w.sincePrev === null ? '–' : signed(w.sincePrev) + ' kg'}</strong></div>
+    <div><small>Seit erster Wiegung</small><strong>${w.sinceFirst === null ? '–' : signed(w.sinceFirst) + ' kg'}</strong></div>
+    <div><small>Ø pro Woche</small><strong>${w.perWeek === null ? '–' : signed(w.perWeek) + ' kg'}</strong></div>
+  </div>
+  ${weightChart(w.list)}
+  ${button}
+  <table class="weights"><tr><th>Datum</th><th>Gewicht</th><th>Veränderung</th></tr>
+  ${w.list.map((e, i) => `<tr data-act="edit" data-id="${esc(e.id)}"><td>${fullDate(e.t)}</td><td>${kg(e.kg)} kg</td><td>${i ? signed(Math.round((e.kg - w.list[i - 1].kg) * 100) / 100) + ' kg' : '–'}</td></tr>`).reverse().join('')}
+  </table>
+  <p class="note">Zum Ändern oder Löschen eine Zeile antippen.</p>`;
+}
+
 // ---------- Ansicht "Verlauf" ----------
 function viewTrend(events, now) {
   const today = dayStart(now);
-  const first = events.length ? dayStart(events[0].t) : today;
+  const daily = events.filter(e => e.type !== 'weight');
+  const first = daily.length ? dayStart(daily[0].t) : today;
   const days = [];
   for (let i = range - 1; i >= 0; i--) { const d = addDays(today, -i); if (d >= first) days.push(d); }
   const stats = days.map(d => dayStats(events, d, now));
@@ -247,7 +301,7 @@ function viewTrend(events, now) {
   const h = ms => (ms / 3600000).toFixed(1).replace('.', ',');
   const usedFoods = FOODS.filter(f => stats.some(s => s.food[f.key]));
 
-  if (!events.length) return '<p class="empty">Sobald ihr die ersten Einträge habt, erscheint hier Marleys Rhythmus.</p>';
+  if (!daily.length) return '<p class="empty">Sobald ihr die ersten Einträge habt, erscheint hier Marleys Rhythmus.</p>' + weightSection(events, now);
   return `
   <div class="when">${[7, 14, 30].map(n => `<button class="chip${range === n ? ' on' : ''}" data-act="range" data-n="${n}">${n} Tage</button>`).join('')}</div>
   <div class="tiles">
@@ -273,7 +327,8 @@ function viewTrend(events, now) {
   <h3>Als Tabelle</h3>
   <table><tr><th>Tag</th><th>Schlaf</th><th>Wach</th><th>Futter</th><th>Pipi</th><th>Kacka</th></tr>
   ${stats.slice().reverse().map(s => `<tr><td>${dm(s.day)}</td><td>${dur(s.sleep)}</td><td>${dur(s.awake)}</td><td>${s.grams} g</td><td>${s.pee}</td><td>${s.poo}</td></tr>`).join('')}
-  </table>`;
+  </table>
+  ${weightSection(events, now)}`;
 }
 
 // ---------- Ansicht "Mehr" ----------
@@ -345,12 +400,28 @@ function foodSheet() {
     <button class="big" data-act="savefood">Speichern</button><button class="ghost" data-act="close">Abbrechen</button>`);
 }
 
+const weightField = value => `<label>Gewicht in kg<input id="kg" type="text" inputmode="decimal" autocomplete="off" placeholder="z. B. 5,4" value="${value ? kg(value) : ''}"></label>`;
+const readKg = () => {
+  const v = Math.round(Number($('#kg').value.trim().replace(',', '.')) * 100) / 100;
+  if (!(v >= 0.5 && v <= 60)) return toast('Bitte das Gewicht in kg angeben, z. B. 5,4'), null;
+  return v;
+};
+
+function weightSheet() {
+  openSheet(`<h3>Gewicht eintragen</h3>
+    ${weightField()}
+    <label>Gewogen am<input id="when" type="datetime-local" value="${localInput(Date.now())}"></label>
+    <button class="big" data-act="saveweight">Speichern</button><button class="ghost" data-act="close">Abbrechen</button>`);
+  $('#kg').focus();
+}
+
 function editSheet(row) {
   const ev = row[0], ids = row.map(e => e.id).join(',');
   if (ev.type === 'food') food = { single: true, items: { [ev.food]: ev.g } };
   openSheet(`<h3>${esc(rowTitle(row))}</h3>
     <label>Zeitpunkt<input id="when" type="datetime-local" value="${localInput(ev.t)}"></label>
     ${ev.type === 'food' ? `<div id="foodfields">${foodFields()}</div>` : ''}
+    ${ev.type === 'weight' ? weightField(ev.kg) : ''}
     ${ev.type === 'pee' || ev.type === 'poo' ? `<label class="check"><input id="inside" type="checkbox" ${row.every(e => e.inside) ? 'checked' : ''}> war drinnen</label>` : ''}
     <button class="big" data-act="update" data-id="${esc(ids)}">Speichern</button>
     <div class="pair"><button class="ghost danger" data-act="delete" data-id="${esc(ids)}">Löschen</button><button class="ghost" data-act="close">Abbrechen</button></div>`);
@@ -387,6 +458,15 @@ const actions = {
   tab: d => { tab = d.tab; day = null; scrollTo(0, 0); },
   offset: d => { offset = Number(d.m); fixedTime = null; },
   pick: timeSheet,
+  weigh: weightSheet,
+  saveweight: () => {
+    const value = readKg(), t = value === null ? null : readWhen('#when');
+    if (t === null) return;
+    const ev = { id: uid(), type: 'weight', t, kg: value, by: settings().name || undefined };
+    store.put(ev);
+    closeSheet();
+    toast(title(ev), [{ label: 'Rückgängig', run: () => store.put({ ...ev, del: true }) }]);
+  },
   picked: () => {
     const value = $('#picktime').value;
     if (!value) return toast('Bitte eine Uhrzeit angeben');
@@ -438,13 +518,15 @@ const actions = {
     if (t === null) return;
     // Unveränderte Zeit behalten (das Feld kennt keine Sekunden), sonst zerfällt eine gemischte Mahlzeit.
     const moved = $('#when').value !== localInput(row[0].t);
-    let meal = null;
+    let meal = null, weight = null;
+    if (row[0].type === 'weight') { weight = readKg(); if (weight === null) return; }
     if (row[0].type === 'food') { const items = readFood(); if (!items) return; meal = items[0]; }
     // Häkchen nur übernehmen, wenn es geändert wurde (sonst ginge "nur Pipi drinnen" verloren).
     const box = $('#inside'), insideChanged = box && box.checked !== box.defaultChecked;
     for (const ev of row) {
       if (moved) ev.t = t;
       if (meal) Object.assign(ev, meal);
+      if (weight !== null) ev.kg = weight;
       if (insideChanged) ev.inside = box.checked || undefined;
       store.put(ev);
     }
@@ -505,7 +587,7 @@ document.addEventListener('click', e => {
   const tip = e.target.closest('[data-tip]');
   if (tip) return toast(tip.dataset.tip);
   if (e.target === sheet()) return closeSheet();
-  const el = e.target.closest('button[data-act]');
+  const el = e.target.closest('button[data-act], tr[data-act]');
   if (!el || el.disabled) return;
   actions[el.dataset.act](el.dataset);
   render();

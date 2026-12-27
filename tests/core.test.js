@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sleepBlocks, sleepState, dayStats, dayStart, addDays, sortEvents, dur, toCsv } from '../core.js';
+import { sleepBlocks, sleepState, dayStats, dayStart, addDays, sortEvents, dur, toCsv, weightStats } from '../core.js';
 
 const at = (d, h, m = 0) => new Date(2027, 0, d, h, m).getTime();
 let n = 0;
@@ -55,4 +55,14 @@ test('Dauer und CSV', () => {
   assert.equal(dur(65 * 60000), '1 h 05');
   assert.equal(dur(5 * 60000), '5 min');
   assert.match(toCsv([ev('pee', at(1, 8), { by: '=1+1' })]), /"'=1\+1"/);
+});
+
+test('Gewicht: Veränderung und Wochenschnitt, ohne Einfluss auf Tageswerte', () => {
+  const e = sortEvents([ev('weight', at(1, 8), { kg: 5.2 }), ev('weight', at(15, 8), { kg: 6.4 })]);
+  const w = weightStats(e, at(16, 0));
+  assert.equal(w.sincePrev, 1.2);
+  assert.equal(w.perWeek, 0.6);
+  assert.equal(weightStats([e[0]], at(16, 0)).perWeek, null);
+  assert.equal(dayStats(e, at(1, 0), at(2, 0)).grams, 0);
+  assert.match(toCsv(e), /"5,2"/);
 });
