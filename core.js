@@ -98,6 +98,27 @@ export function weightStats(events, now) {
     perWeek: weeks >= 1 ? round((last.kg - first.kg) / weeks) : null };
 }
 
+export const BIRTHDAY = new Date(2026, 9, 8).getTime();   // Marley, 8. Oktober 2026
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// Alter nach Kalendertagen. "11 Wochen alt" und "in der 12. Lebenswoche" meinen dasselbe.
+export function ageInfo(now, birth = BIRTHDAY) {
+  const days = Math.round((dayStart(now) - dayStart(birth)) / 86400000);
+  const weeks = Math.floor(days / 7), rest = days % 7, lifeWeek = weeks + 1;
+  const a = new Date(birth), b = new Date(now);
+  const months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() - (b.getDate() < a.getDate() ? 1 : 0);
+  const years = Math.floor(months / 12), extra = months % 12;
+  const weekText = plural(weeks, 'Woche', 'Wochen') + (rest ? ` + ${plural(rest, 'Tag', 'Tage')}` : '');
+  let main, sub;
+  if (months < 6) { main = weekText; sub = `${lifeWeek}. Lebenswoche` + (months ? ` · ${plural(months, 'Monat', 'Monate')}` : ''); }
+  else if (months < 24) {
+    main = plural(months, 'Monat', 'Monate');
+    sub = months < 12 ? `${weekText} · ${lifeWeek}. Lebenswoche` : `1 Jahr${extra ? ` + ${plural(extra, 'Monat', 'Monate')}` : ''}`;
+  } else { main = `${years} Jahre`; sub = extra ? `+ ${plural(extra, 'Monat', 'Monate')}` : 'genau'; }
+  return { days, weeks, rest, lifeWeek, months, years, main, sub };
+}
+
 export function toCsv(events) {
   const names = { sleep: 'eingeschlafen', wake: 'aufgewacht', pee: 'Pipi', poo: 'Kacka', food: 'Futter', weight: 'Gewicht' };
   const q = v => `"${String(v ?? '').replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`;

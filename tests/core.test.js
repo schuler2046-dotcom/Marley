@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sleepBlocks, sleepState, dayStats, dayStart, addDays, sortEvents, dur, toCsv, weightStats } from '../core.js';
+import { sleepBlocks, sleepState, dayStats, dayStart, addDays, sortEvents, dur, toCsv, weightStats, ageInfo } from '../core.js';
 
 const at = (d, h, m = 0) => new Date(2027, 0, d, h, m).getTime();
 let n = 0;
@@ -65,4 +65,15 @@ test('Gewicht: Veränderung und Wochenschnitt, ohne Einfluss auf Tageswerte', ()
   assert.equal(weightStats([e[0]], at(16, 0)).perWeek, null);
   assert.equal(dayStats(e, at(1, 0), at(2, 0)).grams, 0);
   assert.match(toCsv(e), /"5,2"/);
+});
+
+test('Alter in Wochen, Lebenswoche, Monaten und Jahren', () => {
+  const d = (y, m, day) => new Date(y, m - 1, day, 13).getTime();
+  const a = ageInfo(d(2026, 12, 28));
+  assert.equal(a.main, '11 Wochen + 4 Tage');
+  assert.equal(a.sub, '12. Lebenswoche · 2 Monate');
+  assert.equal(ageInfo(d(2026, 12, 31)).main, '12 Wochen');
+  assert.equal(ageInfo(d(2027, 4, 7)).months, 5);
+  assert.equal(ageInfo(d(2027, 4, 8)).main, '6 Monate');
+  assert.equal(ageInfo(d(2028, 11, 9)).main, '2 Jahre');
 });

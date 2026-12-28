@@ -1,4 +1,4 @@
-import { FOODS, pad, dayStart, addDays, clock, dur, sleepBlocks, sleepState, lastOf, dayStats, weightStats, kg, toCsv } from './core.js';
+import { FOODS, pad, dayStart, addDays, clock, dur, sleepBlocks, sleepState, lastOf, dayStats, weightStats, kg, ageInfo, BIRTHDAY, toCsv } from './core.js';
 import { createStore } from './store.js';
 
 const $ = s => document.querySelector(s);
@@ -29,7 +29,7 @@ const saveSettings = patch => pref.set('settings', { ...settings(), ...patch });
 let tab = 'today', day = null /* null = heute */, range = 7, offset = 0, fixedTime = null, sync = 'local';
 let store = null;
 
-const VERSION = 9;   // zusammen mit der Cache-Version in sw.js hochzählen
+const VERSION = 10;   // zusammen mit der Cache-Version in sw.js hochzählen
 const SYNC = { local: 'nur auf diesem Gerät', connecting: 'verbinde …', ok: 'synchron', pending: 'wird gesendet …', offline: 'offline, wird nachgesendet', error: 'Sync-Fehler' };
 
 // ---------- Eintragen ----------
@@ -164,7 +164,14 @@ function viewToday(events, now) {
   const dayName = shown === today ? 'Heute' : shown === addDays(today, -1) ? 'Gestern'
     : new Date(shown).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' });
 
+  const age = ageInfo(now);
+  // Solange noch nichts vom Server da ist, keine Nullen als Tatsache zeigen.
+  const waiting = !store.fresh();
+  const unknown = waiting && !events.some(e => e.t >= shown && e.t < addDays(shown, 1));
+  const val = v => unknown ? '…' : v;
+
   return `
+  <button class="age" data-act="ages"><span>🎂 <b>${age.main}</b><small>${age.sub}</small></span><em>Kalender ›</em></button>
   <section class="hero ${st.asleep ? 'asleep' : ''}">
     ${face(st.asleep)}
     <div class="state">
@@ -198,11 +205,12 @@ function viewToday(events, now) {
     <h2>${dayName}</h2>
     <button data-act="day" data-d="1" aria-label="Tag vor" ${shown >= today ? 'disabled' : ''}>›</button>
   </div>
+  ${waiting ? `<p class="note">${sync === 'offline' || sync === 'error' ? 'Keine Verbindung: Ihr seht den Stand dieses Handys.' : 'Wird abgeglichen …'}</p>` : ''}
   <div class="tiles">
-    <div><small>Schlaf</small><strong>${dur(s.sleep)}</strong></div>
-    <div><small>Wach</small><strong>${dur(s.awake)}</strong></div>
-    <div><small>Futter</small><strong>${s.grams} g</strong></div>
-    <div><small>Pipi / Kacka</small><strong>${s.pee} / ${s.poo}</strong></div>
+    <div><small>Schlaf</small><strong>${val(dur(s.sleep))}</strong></div>
+    <div><small>Wach</small><strong>${val(dur(s.awake))}</strong></div>
+    <div><small>Futter</small><strong>${val(s.grams + ' g')}</strong></div>
+    <div><small>Pipi / Kacka</small><strong>${val(`${s.pee} / ${s.poo}`)}</strong></div>
   </div>
   ${s.grams ? `<p class="split">${FOODS.filter(f => s.food[f.key]).map(f => `<span><i class="dot ${f.key}"></i>${f.short} ${s.food[f.key]} g</span>`).join('')}</p>` : ''}
   <ul class="log">
@@ -355,6 +363,26 @@ function viewMore() {
   <p class="note">Version ${VERSION}</p>`;
 }
 
+// ---------- Alterskalender ----------
+const shortDate = t => new Date(t).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+function agesSheet() {
+  const now = Date.now(), age = ageInfo(now);
+  // Aktuelle Lebenswoche und die nächsten 20.
+  const weeks = Array.from({ length: 21 }, (_, i) => age.lifeWeek + i).map(n =>
+    `<tr class="${n === age.lifeWeek ? 'now' : ''}"><td>${n}.</td><td>${shortDate(addDays(BIRTHDAY, 7 * (n - 1)))} – ${shortDate(addDays(BIRTHDAY, 7 * n - 1))}</td><td>${n - 1} Wo.</td></tr>`).join('');
+  const born = new Date(BIRTHDAY);
+  const marks = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 24, 36, 48, 60].filter(m => m > age.months).slice(0, 8).map(m => {
+    const t = new Date(born.getFullYear(), born.getMonth() + m, born.getDate()).getTime();
+    return `<tr><td>${m % 12 === 0 ? (m === 12 ? '1 Jahr' : `${m / 12} Jahre`) : `${m} Monate`}</td><td>${new Date(t).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}</td></tr>`;
+  }).join('');
+  openSheet(`<h3>Marleys Alter: ${age.main}</h3>
+    <p class="note">Geboren am 8. Oktober 2026. Die 1. Lebenswoche begann an diesem Tag, „Wo.“ sind die vollendeten Wochen zu Beginn der Zeile.</p>
+    <table class="ages"><tr><th>Lebenswoche</th><th>Zeitraum</th><th>Alter</th></tr>${weeks}</table>
+    <h3>Monate und Jahre</h3>
+    <table class="ages"><tr><th>Er wird</th><th>am</th></tr>${marks}</table>
+    <button class="ghost" data-act="close">Schließen</button>`);
+}
+
 // ---------- Eingabeblätter ----------
 const sheet = () => $('#sheet');
 function openSheet(html) { $('#toast').classList.remove('show'); sheet().innerHTML = `<div class="panel" role="dialog">${html}</div>`; sheet().hidden = false; }
@@ -458,6 +486,7 @@ const actions = {
   tab: d => { tab = d.tab; day = null; scrollTo(0, 0); },
   offset: d => { offset = Number(d.m); fixedTime = null; },
   pick: timeSheet,
+  ages: agesSheet,
   weigh: weightSheet,
   saveweight: () => {
     const value = readKg(), t = value === null ? null : readWhen('#when');
@@ -613,7 +642,16 @@ if (code || isLocalTest) {
 }
 render();
 setInterval(render, 30000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { offset = 0; fixedTime = null; day = null; render(); } });
+// Zurück aus dem Hintergrund: Anzeige auf heute und Verbindung neu aufbauen.
+let hiddenSince = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenSince = Date.now(); return; }
+  offset = 0; fixedTime = null; day = null;
+  if (hiddenSince && Date.now() - hiddenSince > 5000) store?.refresh();
+  render();
+});
+addEventListener('pageshow', e => { if (e.persisted) { store?.refresh(); render(); } });
+addEventListener('online', () => store?.refresh());
 // Neue Version sofort anwenden: beim Zurückholen der App nachsehen und danach neu laden.
 if ('serviceWorker' in navigator) {
   const hadWorker = !!navigator.serviceWorker.controller;

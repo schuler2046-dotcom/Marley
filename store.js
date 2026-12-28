@@ -12,6 +12,8 @@ export function createStore(code, onChange, onStatus) {
   const events = new Map(Object.entries(read(cacheKey, {})));
   let queue = read(queueKey, []);   // Schreibvorgänge, bevor Firebase geladen war
   let fs = null, db = null;
+  let database = null, loading = false, stop = null, retry = null, wait = 3000;
+  let fresh = local;   // Seit dem Öffnen oder Zurückholen schon den Stand vom Server gesehen?
 
   const save = () => localStorage.setItem(cacheKey, JSON.stringify(Object.fromEntries(events)));
   const list = () => sortEvents([...events.values()]);
@@ -39,14 +41,49 @@ export function createStore(code, onChange, onStatus) {
     onChange();
   }
 
+  function apply(snap) {
+    // Pro Ereignis gewinnt der Monat, in dem es nicht gelöscht ist (Verschieben über Monatsgrenze).
+    const seen = new Map();
+    snap.forEach(d => {
+      for (const json of Object.values(d.data().e || {})) {
+        try {
+          const ev = JSON.parse(json);
+          if (!seen.has(ev.id) || !ev.del) seen.set(ev.id, ev);
+        } catch { /* defekten Eintrag überspringen */ }
+      }
+    });
+    for (const [id, ev] of seen) events.set(id, ev);
+    save();
+    if (!snap.metadata.fromCache) { fresh = true; wait = 3000; }
+    onStatus(snap.metadata.fromCache ? (fresh ? 'offline' : 'connecting') : snap.metadata.hasPendingWrites ? 'pending' : 'ok');
+    onChange();
+  }
+
+  function later(task) {
+    clearTimeout(retry);
+    retry = setTimeout(task, wait);
+    wait = Math.min(wait * 2, 60000);
+  }
+
+  function listen() {
+    stop?.();
+    stop = fs.onSnapshot(fs.collection(db, 'households', code, 'data'), { includeMetadataChanges: true }, apply,
+      // Nach einem Fehler ist der Zuhörer tot, also neu anmelden.
+      err => { onStatus('error', err.code || err.message); later(listen); });
+  }
+
   async function connect() {
     if (local) return onStatus('local');
+    if (loading || fs) return;
+    loading = true;
+    clearTimeout(retry);
     onStatus('connecting');
     try {
       const [{ initializeApp }, store, auth] = await Promise.all(
         ['firebase-app.js', 'firebase-firestore.js', 'firebase-auth.js'].map(f => import(SDK + f)));
       const app = initializeApp(window.FIREBASE_CONFIG);
-      const database = store.initializeFirestore(app, {
+      // Nur einmal anlegen, sonst scheitert jeder zweite Versuch.
+      database ??= store.initializeFirestore(app, {
         localCache: store.persistentLocalCache({ tabManager: store.persistentMultipleTabManager() })
       });
       const a = auth.getAuth(app);
@@ -55,28 +92,34 @@ export function createStore(code, onChange, onStatus) {
       fs = store; db = database;
       queue.forEach(send);
       queue = []; localStorage.removeItem(queueKey);
-      fs.onSnapshot(fs.collection(db, 'households', code, 'data'), { includeMetadataChanges: true }, snap => {
-        // Pro Ereignis gewinnt der Monat, in dem es nicht gelöscht ist (Verschieben über Monatsgrenze).
-        const seen = new Map();
-        snap.forEach(d => {
-          for (const json of Object.values(d.data().e || {})) {
-            try {
-              const ev = JSON.parse(json);
-              if (!seen.has(ev.id) || !ev.del) seen.set(ev.id, ev);
-            } catch { /* defekten Eintrag überspringen */ }
-          }
-        });
-        for (const [id, ev] of seen) events.set(id, ev);
-        save();
-        onStatus(snap.metadata.fromCache ? 'offline' : snap.metadata.hasPendingWrites ? 'pending' : 'ok');
-        onChange();
-      }, err => onStatus('error', err.code || err.message));
+      listen();
     } catch (err) {
       console.error(err);
       onStatus('offline');
-      addEventListener('online', connect, { once: true });
+      later(connect);
+    } finally {
+      loading = false;
     }
   }
 
-  return { list, put, connect, get: id => events.get(id) };
+  // App kommt aus dem Hintergrund oder wieder ins Netz: iOS lässt die alte Verbindung oft hängen.
+  async function refresh() {
+    if (local || loading) return;
+    if (!fs) return connect();
+    loading = true;
+    fresh = false;
+    onStatus('connecting');
+    onChange();
+    try {
+      await fs.disableNetwork(db);
+      await fs.enableNetwork(db);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      loading = false;
+      listen();
+    }
+  }
+
+  return { list, put, connect, refresh, fresh: () => fresh, get: id => events.get(id) };
 }
