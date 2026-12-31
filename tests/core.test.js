@@ -67,13 +67,12 @@ test('Gewicht: Veränderung und Wochenschnitt, ohne Einfluss auf Tageswerte', ()
   assert.match(toCsv(e), /"5,2"/);
 });
 
-test('Alter in Wochen, Lebenswoche, Monaten und Jahren', () => {
-  const d = (y, m, day) => new Date(y, m - 1, day, 13).getTime();
-  const a = ageInfo(d(2026, 12, 28));
-  assert.equal(a.main, '11 Wochen + 4 Tage');
-  assert.equal(a.sub, '12. Lebenswoche · 2 Monate');
-  assert.equal(ageInfo(d(2026, 12, 31)).main, '12 Wochen');
-  assert.equal(ageInfo(d(2027, 4, 7)).months, 5);
-  assert.equal(ageInfo(d(2027, 4, 8)).main, '6 Monate');
-  assert.equal(ageInfo(d(2028, 11, 9)).main, '2 Jahre');
+test('Alter als eine Zeile: Lebensmonat und Lebenswoche', () => {
+  const at13 = (y, m, day) => ageInfo(new Date(y, m - 1, day, 13).getTime()).label;
+  assert.equal(at13(2026, 10, 8), '1. Monat · 1. Lebenswoche');
+  assert.equal(at13(2026, 12, 30), '3. Monat · 12. Lebenswoche');
+  assert.equal(at13(2026, 12, 31), '3. Monat · 13. Lebenswoche');
+  assert.equal(at13(2027, 1, 8), '4. Monat · 14. Lebenswoche');
+  assert.equal(at13(2027, 10, 8), '13. Lebensmonat');
+  assert.equal(at13(2028, 11, 9), '2 Jahre');
 });

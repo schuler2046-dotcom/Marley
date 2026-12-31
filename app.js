@@ -29,7 +29,7 @@ const saveSettings = patch => pref.set('settings', { ...settings(), ...patch });
 let tab = 'today', day = null /* null = heute */, range = 7, offset = 0, fixedTime = null, sync = 'local';
 let store = null;
 
-const VERSION = 10;   // zusammen mit der Cache-Version in sw.js hochzählen
+const VERSION = 11;   // zusammen mit der Cache-Version in sw.js hochzählen
 const SYNC = { local: 'nur auf diesem Gerät', connecting: 'verbinde …', ok: 'synchron', pending: 'wird gesendet …', offline: 'offline, wird nachgesendet', error: 'Sync-Fehler' };
 
 // ---------- Eintragen ----------
@@ -171,7 +171,7 @@ function viewToday(events, now) {
   const val = v => unknown ? '…' : v;
 
   return `
-  <button class="age" data-act="ages"><span>🎂 <b>${age.main}</b><small>${age.sub}</small></span><em>Kalender ›</em></button>
+  <button class="age" data-act="ages"><span>🎂 <b>${age.label}</b></span><em>Kalender ›</em></button>
   <section class="hero ${st.asleep ? 'asleep' : ''}">
     ${face(st.asleep)}
     <div class="state">
@@ -367,19 +367,20 @@ function viewMore() {
 const shortDate = t => new Date(t).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
 function agesSheet() {
   const now = Date.now(), age = ageInfo(now);
-  // Aktuelle Lebenswoche und die nächsten 20.
+  const range = (from, next) => `${shortDate(from)} – ${shortDate(addDays(next, -1))}`;
+  const row = (n, current, text) => `<tr class="${n === current ? 'now' : ''}"><td>${n}.</td><td>${text}</td></tr>`;
+  // Aktuelle Lebenswoche und die nächsten 20, dazu die Lebensmonate.
   const weeks = Array.from({ length: 21 }, (_, i) => age.lifeWeek + i).map(n =>
-    `<tr class="${n === age.lifeWeek ? 'now' : ''}"><td>${n}.</td><td>${shortDate(addDays(BIRTHDAY, 7 * (n - 1)))} – ${shortDate(addDays(BIRTHDAY, 7 * n - 1))}</td><td>${n - 1} Wo.</td></tr>`).join('');
+    row(n, age.lifeWeek, range(addDays(BIRTHDAY, 7 * (n - 1)), addDays(BIRTHDAY, 7 * n)))).join('');
   const born = new Date(BIRTHDAY);
-  const marks = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 24, 36, 48, 60].filter(m => m > age.months).slice(0, 8).map(m => {
-    const t = new Date(born.getFullYear(), born.getMonth() + m, born.getDate()).getTime();
-    return `<tr><td>${m % 12 === 0 ? (m === 12 ? '1 Jahr' : `${m / 12} Jahre`) : `${m} Monate`}</td><td>${new Date(t).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}</td></tr>`;
-  }).join('');
-  openSheet(`<h3>Marleys Alter: ${age.main}</h3>
-    <p class="note">Geboren am 8. Oktober 2026. Die 1. Lebenswoche begann an diesem Tag, „Wo.“ sind die vollendeten Wochen zu Beginn der Zeile.</p>
-    <table class="ages"><tr><th>Lebenswoche</th><th>Zeitraum</th><th>Alter</th></tr>${weeks}</table>
-    <h3>Monate und Jahre</h3>
-    <table class="ages"><tr><th>Er wird</th><th>am</th></tr>${marks}</table>
+  const monthStart = n => new Date(born.getFullYear(), born.getMonth() + n - 1, born.getDate()).getTime();
+  const months = Array.from({ length: 12 }, (_, i) => age.lifeMonth + i).map(n =>
+    row(n, age.lifeMonth, range(monthStart(n), monthStart(n + 1)))).join('');
+  openSheet(`<h3>${age.label}</h3>
+    <p class="note">Geboren am 8. Oktober 2026. Die markierte Zeile läuft gerade.</p>
+    <table class="ages"><tr><th>Lebenswoche</th><th>Zeitraum</th></tr>${weeks}</table>
+    <h3>Monate</h3>
+    <table class="ages"><tr><th>Monat</th><th>Zeitraum</th></tr>${months}</table>
     <button class="ghost" data-act="close">Schließen</button>`);
 }
 
